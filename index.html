@@ -14,7 +14,7 @@
 <title>서원 게임 No1. 추석 불꽃놀이</title>
 <style>
 html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#07152d;font-family:"Malgun Gothic","Apple SD Gothic Neo",sans-serif;touch-action:manipulation;overscroll-behavior:none}
-canvas{width:100vw;height:100vh;display:block;cursor:pointer;touch-action:manipulation}
+canvas{width:100vw;height:100vh;display:block;cursor:pointer;touch-action:none}
 #veil{display:none;position:fixed;inset:0;background:#0009;z-index:19;touch-action:none}
 #stage{display:none;position:fixed;z-index:20;inset:0;align-items:center;justify-content:center;pointer-events:none}
 #media{display:none;max-width:88vw;max-height:84vh;border:8px solid white;border-radius:24px;box-shadow:0 15px 60px #000d;background:#fff;pointer-events:auto;touch-action:none}
@@ -73,11 +73,12 @@ const c=document.getElementById('c'),ctx=c.getContext('2d');
 const veil=document.getElementById('veil'), stage=document.getElementById('stage'), media=document.getElementById('media'), video=document.getElementById('video');
 let W,H,dpr,particles=[],rings=[],audioCtx,lastClick=0,lastX=0,lastY=0,mediaIndex=0,mediaList=[];
 let slideshow=false, slideTimer=0, showToken=0, slideSeconds=5, soundLevel=1, masterGain=null, menuOpen=false, videoWasPlaying=false;
-let moon={x:0,y:0,r:72}, turtleX=120,rabbitX=240,turtleDir=0,rabbitDir=0,turtleFace=1,rabbitFace=1,animalT=0,animalsPlaced=false,crocOpen=false,crocJaw=0,crocTimer=0,crocShown=false,crocSize=1,crocSizeTarget=1,crocMax=1.8,crocGeom={x:96,y:0,s:1},crocTeeth=[],crocEye={x:0,y:0,r:22},crocSnout={x:0,y:0,r:0},crocBlink=0,crocNextBlink=0;
+let moon={x:0,y:0,r:72}, turtleX=120,turtleY=0,rabbitX=240,rabbitY=0,turtleDir=0,rabbitDir=0,turtleFace=1,rabbitFace=1,animalT=0,animalsPlaced=false,crocOpen=false,crocJaw=0,crocTimer=0,crocShown=false,crocSize=1,crocSizeTarget=1,crocMax=1.8,crocGeom={x:96,y:0,s:1},crocTeeth=[],crocEye={x:0,y:0,r:22},crocSnout={x:0,y:0,r:0},crocBlink=0,crocNextBlink=0;
 const TAU=Math.PI*2;
 const starCols=[[255,64,72],[255,145,40],[255,214,48],[64,206,92],[62,146,255],[72,64,220],[176,92,255]];
 let skyMode='color', chosenCol=starCols[0], chosenMark=null;
 const skyStars=[];
+let dragTarget=null;
 function resize(){
  dpr=Math.min(devicePixelRatio||1,2);W=innerWidth;H=innerHeight;c.width=W*dpr;c.height=H*dpr;ctx.setTransform(dpr,0,0,dpr,0,0);
  moon.r=Math.max(46,Math.min(72,Math.min(W,H)*0.11));
@@ -182,6 +183,7 @@ function layoutStars(){
 }
 function driftStars(now){
  for(const s of skyStars){
+  if(s.pinned || (dragTarget?.kind==='star' && dragTarget.item===s)) continue;
   if(!s.next) s.next=now+10000;
   if(now<s.next) continue;
   const spot=skySpot(skyStars.filter(o=>o!==s),52);
@@ -350,11 +352,51 @@ c.addEventListener('pointerdown',e=>{
  if(moonHit(e.clientX,e.clientY)){showNextMedia();sound(2);return}
  if(crocSnoutHit(e.clientX,e.clientY)){crocToggleMouth();return}
  if(wideScreen()&&crocToothHit(e.clientX,e.clientY)){crocSizeTarget=Math.min(crocMax,crocSizeTarget+(crocMax-1)/5);sound(1);return}
- if(pokeAnimal(e.clientX,e.clientY)) return;
- const picked=starHit(e.clientX,e.clientY);
- if(picked){ chosenCol=picked.col; chosenMark=picked; launchRocket(picked.x,picked.y,picked.n||0); return; }
+ const rabbitHit=animalSteer(e.clientX,e.clientY,rabbitX,rabbitY,rabbitFace,rabbitBox);
+ const turtleHit=animalSteer(e.clientX,e.clientY,turtleX,turtleY,turtleFace,turtleBox);
+ const star=starHit(e.clientX,e.clientY);
+ const kind=rabbitHit!==null?'rabbit':turtleHit!==null?'turtle':star?'star':null;
+ if(kind){
+  const x=kind==='rabbit'?rabbitX:kind==='turtle'?turtleX:star.x;
+  const y=kind==='rabbit'?rabbitY:kind==='turtle'?turtleY:star.y;
+  dragTarget={kind,item:star,id:e.pointerId,startX:e.clientX,startY:e.clientY,
+   offsetX:x-e.clientX,offsetY:y-e.clientY,moved:false};
+  try{c.setPointerCapture(e.pointerId)}catch(err){}
+  return;
+ }
  if(dbl&&near)makeBubbles(e.clientX,e.clientY);else launchRocket(e.clientX,e.clientY);
 });
+c.addEventListener('pointermove',e=>{
+ const drag=dragTarget;
+ if(!drag||e.pointerId!==drag.id) return;
+ if(!drag.moved && Math.hypot(e.clientX-drag.startX,e.clientY-drag.startY)<8) return;
+ drag.moved=true;
+ const x=e.clientX+drag.offsetX, y=e.clientY+drag.offsetY;
+ if(drag.kind==='star'){
+  drag.item.x=Math.max(drag.item.r,Math.min(W-drag.item.r,x));
+  drag.item.y=Math.max(drag.item.r,Math.min(H-drag.item.r,y));
+  drag.item.pinned=true;
+ }else if(drag.kind==='rabbit'){
+  rabbitDir=0;
+  rabbitX=Math.max(60,Math.min(W-70,x));
+  rabbitY=Math.max(72,Math.min(H-28,y));
+ }else{
+  turtleDir=0;
+  turtleX=Math.max(80,Math.min(W-90,x));
+  turtleY=Math.max(72,Math.min(H-28,y));
+ }
+});
+c.addEventListener('pointerup',e=>{
+ const drag=dragTarget;
+ if(!drag||e.pointerId!==drag.id) return;
+ dragTarget=null;
+ if(drag.moved) return;
+ if(drag.kind==='star'){
+  chosenCol=drag.item.col; chosenMark=drag.item;
+  launchRocket(drag.item.x,drag.item.y,drag.item.n||0);
+ }else pokeAnimal(drag.startX,drag.startY);
+});
+c.addEventListener('pointercancel',e=>{if(dragTarget?.id===e.pointerId) dragTarget=null});
 
 function bg(t){
  let g=ctx.createLinearGradient(0,0,0,H);g.addColorStop(0,'#07132e');g.addColorStop(1,'#173b69'); ctx.fillStyle=g;ctx.fillRect(0,0,W,H);
@@ -396,11 +438,14 @@ function placeAnimals(){
  if(!animalsPlaced){
   turtleX=Math.max(clear+36,Math.min(W-90,W*.46));
   rabbitX=Math.max(turtleX+130,Math.min(W-70,W*.74));
+  turtleY=H-82; rabbitY=H-145;
   animalsPlaced=true;
   return;
  }
  turtleX=Math.max(80,Math.min(W-90,turtleX));
  rabbitX=Math.max(60,Math.min(W-70,rabbitX));
+ turtleY=Math.max(72,Math.min(H-28,turtleY));
+ rabbitY=Math.max(72,Math.min(H-28,rabbitY));
 }
 function animalSteer(px,py,ox,oy,face,box){
  const lx=(px-ox)/face, ly=(py-oy)/box.yScale;
@@ -411,9 +456,9 @@ function animalSteer(px,py,ox,oy,face,box){
  return px<screenMid?-1:1;
 }
 function pokeAnimal(px,py){
- const rabbitHit=animalSteer(px,py,rabbitX,H-145,rabbitFace,rabbitBox);
+ const rabbitHit=animalSteer(px,py,rabbitX,rabbitY,rabbitFace,rabbitBox);
  if(rabbitHit!==null){ rabbitDir=rabbitHit; if(rabbitHit) rabbitFace=rabbitHit; sound(3); return true; }
- const turtleHit=animalSteer(px,py,turtleX,H-82,turtleFace,turtleBox);
+ const turtleHit=animalSteer(px,py,turtleX,turtleY,turtleFace,turtleBox);
  if(turtleHit!==null){ turtleDir=turtleHit; if(turtleHit) turtleFace=turtleHit; sound(3); return true; }
  return false;
 }
@@ -557,7 +602,7 @@ function frame(t){
  crocUpdateBlink(t);
  crocJaw+=( (crocOpen?1:0) - crocJaw )*.2;
  crocSize+=(crocSizeTarget-crocSize)*.14;
- crocodile(); turtle(turtleX,H-82,turtleFace); rabbit(rabbitX,H-145,rabbitFace);
+ crocodile(); turtle(turtleX,turtleY,turtleFace); rabbit(rabbitX,rabbitY,rabbitFace);
  stepRockets(); drawRockets();
  for(let i=particles.length-1;i>=0;i--){let p=particles[i];p.x+=p.vx;p.y+=p.vy;p.vy+=.045;p.vx*=.985;p.life--;if(p.life<=0){particles.splice(i,1);continue}ctx.globalAlpha=p.life/p.max;ctx.fillStyle=`rgb(${p.col})`;ctx.shadowBlur=15;ctx.shadowColor=ctx.fillStyle;ctx.beginPath();ctx.arc(p.x,p.y,p.r,0,TAU);ctx.fill()}
  for(let i=rings.length-1;i>=0;i--){let q=rings[i];q.life--;q.r+=q.grow||7;if(q.life<=0){rings.splice(i,1);continue}ctx.globalAlpha=q.life/q.max;ctx.strokeStyle=q.col?`rgb(${q.col[0]},${q.col[1]},${q.col[2]})`:'#fff';ctx.lineWidth=3;ctx.beginPath();ctx.arc(q.x,q.y,q.r,0,TAU);ctx.stroke()}
