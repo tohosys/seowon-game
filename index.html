@@ -73,12 +73,12 @@ const c=document.getElementById('c'),ctx=c.getContext('2d');
 const veil=document.getElementById('veil'), stage=document.getElementById('stage'), media=document.getElementById('media'), video=document.getElementById('video');
 let W,H,dpr,particles=[],rings=[],audioCtx,lastClick=0,lastX=0,lastY=0,mediaIndex=0,mediaList=[];
 let slideshow=false, slideTimer=0, showToken=0, slideSeconds=5, soundLevel=1, masterGain=null, menuOpen=false, videoWasPlaying=false;
-let moon={x:0,y:0,r:72}, turtleX=120,turtleY=0,rabbitX=240,rabbitY=0,turtleDir=0,rabbitDir=0,turtleFace=1,rabbitFace=1,animalT=0,animalsPlaced=false,crocOpen=false,crocJaw=0,crocTimer=0,crocShown=false,crocSize=1,crocSizeTarget=1,crocMax=1.8,crocGeom={x:96,y:0,s:1},crocTeeth=[],crocEye={x:0,y:0,r:22},crocSnout={x:0,y:0,r:0},crocBlink=0,crocNextBlink=0;
+let moon={x:0,y:0,r:72}, turtleX=120,turtleY=0,rabbitX=240,rabbitY=0,turtleDir=0,rabbitDir=0,turtleFace=1,rabbitFace=1,animalT=0,animalsPlaced=false,crocOpen=false,crocJaw=0,crocTimer=0,crocShown=false,crocSize=1,crocSizeTarget=1,crocMax=1.8,crocOffsetX=0,crocOffsetY=0,crocGeom={x:96,y:0,s:1},crocTeeth=[],crocEye={x:0,y:0,r:22},crocSnout={x:0,y:0,r:0},crocBlink=0,crocNextBlink=0;
 const TAU=Math.PI*2;
 const starCols=[[255,64,72],[255,145,40],[255,214,48],[64,206,92],[62,146,255],[72,64,220],[176,92,255]];
 let skyMode='color', chosenCol=starCols[0], chosenMark=null;
 const skyStars=[];
-let dragTarget=null;
+let pointerAction=null;
 function resize(){
  dpr=Math.min(devicePixelRatio||1,2);W=innerWidth;H=innerHeight;c.width=W*dpr;c.height=H*dpr;ctx.setTransform(dpr,0,0,dpr,0,0);
  moon.r=Math.max(46,Math.min(72,Math.min(W,H)*0.11));
@@ -183,7 +183,7 @@ function layoutStars(){
 }
 function driftStars(now){
  for(const s of skyStars){
-  if(s.pinned || (dragTarget?.kind==='star' && dragTarget.item===s)) continue;
+  if(s.pinned || (pointerAction?.kind==='star' && pointerAction.item===s)) continue;
   if(!s.next) s.next=now+10000;
   if(now<s.next) continue;
   const spot=skySpot(skyStars.filter(o=>o!==s),52);
@@ -345,58 +345,75 @@ function onViewCancel(e){ if(swipe&&e.pointerId===swipe.id) swipe=null }
 
 function moonHit(x,y){return Math.hypot(x-moon.x,y-moon.y)<moon.r+25}
 c.addEventListener('pointerdown',e=>{
- if(menuOpen) return;
- let now=performance.now(), dbl=now-lastClick<360, near=Math.hypot(e.clientX-lastX,e.clientY-lastY)<48;
- lastClick=now; lastX=e.clientX; lastY=e.clientY;
- if(crocEyeHit(e.clientX,e.clientY)){crocShown=!crocShown;sound(2);return}
- if(moonHit(e.clientX,e.clientY)){showNextMedia();sound(2);return}
- if(crocSnoutHit(e.clientX,e.clientY)){crocToggleMouth();return}
- if(wideScreen()&&crocToothHit(e.clientX,e.clientY)){crocSizeTarget=Math.min(crocMax,crocSizeTarget+(crocMax-1)/5);sound(1);return}
+ if(menuOpen||pointerAction||e.button>0) return;
+ const crocDetail=crocEyeHit(e.clientX,e.clientY)?'eye':
+  crocSnoutHit(e.clientX,e.clientY)?'snout':
+  crocToothHit(e.clientX,e.clientY)?'tooth':null;
  const rabbitHit=animalSteer(e.clientX,e.clientY,rabbitX,rabbitY,rabbitFace,rabbitBox);
  const turtleHit=animalSteer(e.clientX,e.clientY,turtleX,turtleY,turtleFace,turtleBox);
  const star=starHit(e.clientX,e.clientY);
- const kind=rabbitHit!==null?'rabbit':turtleHit!==null?'turtle':star?'star':null;
- if(kind){
-  const x=kind==='rabbit'?rabbitX:kind==='turtle'?turtleX:star.x;
-  const y=kind==='rabbit'?rabbitY:kind==='turtle'?turtleY:star.y;
-  dragTarget={kind,item:star,id:e.pointerId,startX:e.clientX,startY:e.clientY,
-   offsetX:x-e.clientX,offsetY:y-e.clientY,moved:false};
-  try{c.setPointerCapture(e.pointerId)}catch(err){}
-  return;
- }
- if(dbl&&near)makeBubbles(e.clientX,e.clientY);else launchRocket(e.clientX,e.clientY);
+ const kind=rabbitHit!==null?'rabbit':turtleHit!==null?'turtle':
+  crocDetail?'croc':moonHit(e.clientX,e.clientY)?'moon':
+  crocBodyHit(e.clientX,e.clientY)?'croc':star?'star':'background';
+ const x=kind==='rabbit'?rabbitX:kind==='turtle'?turtleX:kind==='star'?star.x:e.clientX;
+ const y=kind==='rabbit'?rabbitY:kind==='turtle'?turtleY:kind==='star'?star.y:e.clientY;
+ pointerAction={kind,part:crocDetail||'body',item:star,steer:kind==='rabbit'?rabbitHit:turtleHit,
+  id:e.pointerId,startX:e.clientX,startY:e.clientY,offsetX:x-e.clientX,offsetY:y-e.clientY,
+  crocStartX:crocOffsetX,crocStartY:crocOffsetY,moved:false};
+ try{c.setPointerCapture(e.pointerId)}catch(err){}
 });
 c.addEventListener('pointermove',e=>{
- const drag=dragTarget;
- if(!drag||e.pointerId!==drag.id) return;
- if(!drag.moved && Math.hypot(e.clientX-drag.startX,e.clientY-drag.startY)<8) return;
- drag.moved=true;
- const x=e.clientX+drag.offsetX, y=e.clientY+drag.offsetY;
- if(drag.kind==='star'){
-  drag.item.x=Math.max(drag.item.r,Math.min(W-drag.item.r,x));
-  drag.item.y=Math.max(drag.item.r,Math.min(H-drag.item.r,y));
-  drag.item.pinned=true;
- }else if(drag.kind==='rabbit'){
+ const action=pointerAction;
+ if(!action||e.pointerId!==action.id) return;
+ if(!action.moved && Math.hypot(e.clientX-action.startX,e.clientY-action.startY)<8) return;
+ action.moved=true;
+ const x=e.clientX+action.offsetX, y=e.clientY+action.offsetY;
+ if(action.kind==='star'){
+  action.item.x=Math.max(action.item.r,Math.min(W-action.item.r,x));
+  action.item.y=Math.max(action.item.r,Math.min(H-action.item.r,y));
+  action.item.pinned=true;
+ }else if(action.kind==='rabbit'){
   rabbitDir=0;
   rabbitX=Math.max(60,Math.min(W-70,x));
   rabbitY=Math.max(72,Math.min(H-28,y));
- }else{
+ }else if(action.kind==='turtle'){
   turtleDir=0;
   turtleX=Math.max(80,Math.min(W-90,x));
   turtleY=Math.max(72,Math.min(H-28,y));
+ }else if(action.kind==='croc'){
+  const baseX=16+28*crocGeom.s, baseY=H-128*crocGeom.s;
+  crocOffsetX=Math.max(24-baseX,Math.min(W-24-baseX,action.crocStartX+e.clientX-action.startX));
+  crocOffsetY=Math.max(24-baseY,Math.min(H-24-baseY,action.crocStartY+e.clientY-action.startY));
  }
 });
 c.addEventListener('pointerup',e=>{
- const drag=dragTarget;
- if(!drag||e.pointerId!==drag.id) return;
- dragTarget=null;
- if(drag.moved) return;
- if(drag.kind==='star'){
-  chosenCol=drag.item.col; chosenMark=drag.item;
-  launchRocket(drag.item.x,drag.item.y,drag.item.n||0);
- }else pokeAnimal(drag.startX,drag.startY);
+ const action=pointerAction;
+ if(!action||e.pointerId!==action.id) return;
+ pointerAction=null;
+ if(action.moved) return;
+ if(action.kind==='star'){
+  chosenCol=action.item.col; chosenMark=action.item;
+  launchRocket(action.item.x,action.item.y,action.item.n||0);
+ }else if(action.kind==='rabbit'){
+  rabbitDir=action.steer; if(rabbitDir) rabbitFace=rabbitDir; sound(3);
+ }else if(action.kind==='turtle'){
+  turtleDir=action.steer; if(turtleDir) turtleFace=turtleDir; sound(3);
+ }else if(action.kind==='croc'){
+  if(action.part==='eye'){crocShown=!crocShown;sound(2)}
+  else if(action.part==='snout') crocToggleMouth();
+  else if(action.part==='tooth'&&wideScreen()){
+   crocSizeTarget=Math.min(crocMax,crocSizeTarget+(crocMax-1)/5);sound(1);
+  }
+ }else if(action.kind==='moon'){
+  showNextMedia();sound(2);
+ }else{
+  const now=performance.now(), dbl=now-lastClick<360;
+  const near=Math.hypot(e.clientX-lastX,e.clientY-lastY)<48;
+  lastClick=now; lastX=e.clientX; lastY=e.clientY;
+  if(dbl&&near)makeBubbles(e.clientX,e.clientY);else launchRocket(e.clientX,e.clientY);
+ }
 });
-c.addEventListener('pointercancel',e=>{if(dragTarget?.id===e.pointerId) dragTarget=null});
+c.addEventListener('pointercancel',e=>{if(pointerAction?.id===e.pointerId) pointerAction=null});
 
 function bg(t){
  let g=ctx.createLinearGradient(0,0,0,H);g.addColorStop(0,'#07132e');g.addColorStop(1,'#173b69'); ctx.fillStyle=g;ctx.fillRect(0,0,W,H);
@@ -455,13 +472,6 @@ function animalSteer(px,py,ox,oy,face,box){
  if(Math.abs(px-screenMid)<=band/2) return 0;
  return px<screenMid?-1:1;
 }
-function pokeAnimal(px,py){
- const rabbitHit=animalSteer(px,py,rabbitX,rabbitY,rabbitFace,rabbitBox);
- if(rabbitHit!==null){ rabbitDir=rabbitHit; if(rabbitHit) rabbitFace=rabbitHit; sound(3); return true; }
- const turtleHit=animalSteer(px,py,turtleX,turtleY,turtleFace,turtleBox);
- if(turtleHit!==null){ turtleDir=turtleHit; if(turtleHit) turtleFace=turtleHit; sound(3); return true; }
- return false;
-}
 function stepAnimals(t){
  if(!animalT){ animalT=t; return; }
  const dt=Math.min(48,t-animalT); animalT=t;
@@ -475,11 +485,16 @@ function layoutCroc(){
  const base=Math.max(.74,Math.min(1.02,Math.min(W,H)/900));
  crocMax=Math.max(1.35,Math.min(1.9,(W*.78)/(base*270)));
  crocGeom.s=base*crocSize;
- crocGeom.x=16+28*crocGeom.s;
- crocGeom.y=H-128*crocGeom.s;
+ crocGeom.x=16+28*crocGeom.s+crocOffsetX;
+ crocGeom.y=H-128*crocGeom.s+crocOffsetY;
 }
 function crocEyeHit(px,py){return Math.hypot(px-crocEye.x,py-crocEye.y)<crocEye.r}
 function crocSnoutHit(px,py){return crocSnout.r>0&&Math.hypot(px-crocSnout.x,py-crocSnout.y)<crocSnout.r}
+function crocBodyHit(px,py){
+ if(!crocShown) return false;
+ const {x,y,s}=crocGeom;
+ return px>=x-190*s&&px<=x+310*s&&py>=y-70*s&&py<=y+70*s;
+}
 function crocPlanBlink(now){crocNextBlink=now+2000+Math.random()*3000}
 function crocUpdateBlink(now){
  if(!crocNextBlink) crocPlanBlink(now);
