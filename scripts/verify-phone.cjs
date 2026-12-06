@@ -1,0 +1,142 @@
+// Run after serving the repo on port 5173, connecting the phone with
+// `adb reverse tcp:5173 tcp:5173` and `adb forward tcp:9222 localabstract:chrome_devtools_remote`,
+// and opening http://127.0.0.1:5173/ in the phone's Chrome browser.
+const assert = require('node:assert/strict');
+
+async function main() {
+  const pages = await (await fetch('http://127.0.0.1:9222/json')).json();
+  const page = pages.find(p => p.type === 'page' && p.url.includes('127.0.0.1:5173'));
+  assert(page, 'Game page is not open in phone Chrome');
+  const ws = new WebSocket(page.webSocketDebuggerUrl);
+  await new Promise((resolve, reject) => { ws.onopen = resolve; ws.onerror = reject; });
+  let id = 0;
+  const pending = new Map();
+  ws.onmessage = ({data}) => {
+    const msg = JSON.parse(data);
+    if (!pending.has(msg.id)) return;
+    const {resolve, reject} = pending.get(msg.id);
+    pending.delete(msg.id);
+    if (msg.error) reject(new Error(JSON.stringify(msg.error)));
+    else resolve(msg.result);
+  };
+  function call(method, params = {}) {
+    return new Promise((resolve, reject) => {
+      const n = ++id;
+      pending.set(n, {resolve, reject});
+      ws.send(JSON.stringify({id:n, method, params}));
+    });
+  }
+  async function value(expression) {
+    const r = await call('Runtime.evaluate', {expression, returnByValue:true, awaitPromise:true});
+    if (r.exceptionDetails) throw new Error(JSON.stringify(r.exceptionDetails));
+    return r.result.value;
+  }
+  async function touch(type, x, y) {
+    await call('Input.dispatchTouchEvent', {
+      type,
+      touchPoints:type === 'touchEnd' ? [] : [{x,y,id:1}],
+    });
+  }
+  async function tap(x,y) {
+    await touch('touchStart',x,y);
+    await touch('touchEnd',x,y);
+  }
+  async function drag(x,y,dx,dy) {
+    await touch('touchStart',x,y);
+    await touch('touchMove',x+dx/2,y+dy/2);
+    await touch('touchMove',x+dx,y+dy);
+    await touch('touchEnd',x+dx,y+dy);
+  }
+  try {
+    const viewport = await value("gate.hidden=true;setSky('number');layoutStars();soundLevel=0;rockets.length=0;window.__originalLaunchRocket ||= launchRocket;window.__launches=0;launchRocket=(...args)=>{window.__launches++;return window.__originalLaunchRocket(...args)};crocShown=false;crocOffsetX=0;crocOffsetY=0;animalsPlaced=false;placeAnimals();rabbitDir=0;turtleDir=0;({width:W,height:H})");
+    const star = await value('({x:skyStars[0].x,y:skyStars[0].y,n:skyStars[0].n})');
+    const beforeTap = await value('window.__launches');
+    await tap(star.x,star.y);
+    const starTap = await value('({rockets:window.__launches,target:rockets.at(-1)&&[rockets.at(-1).tx,rockets.at(-1).ty],x:skyStars[0].x,y:skyStars[0].y})');
+    assert(starTap.rockets > beforeTap, 'Number tap did not fire a rocket');
+    assert.deepEqual(starTap.target,[star.x,star.y]);
+    assert.equal(starTap.x,star.x);
+
+    const dragStar = await value('({x:skyStars[1].x,y:skyStars[1].y})');
+    const rocketCount = await value('window.__launches');
+    await drag(dragStar.x,dragStar.y,35,25);
+    const starMoved = await value('({x:skyStars[1].x,y:skyStars[1].y,pinned:skyStars[1].pinned,rockets:window.__launches})');
+    assert(Math.abs(starMoved.x-dragStar.x-35)<3 && Math.abs(starMoved.y-dragStar.y-25)<3,'Number drag did not move it');
+    assert.equal(starMoved.pinned,true);
+    assert.equal(starMoved.rockets,rocketCount,'Number drag fired a rocket');
+
+    await value("setSky('color')");
+    const colorStar = await value('({x:skyStars[0].x,y:skyStars[0].y,rockets:window.__launches})');
+    await tap(colorStar.x,colorStar.y);
+    const colorTap = await value('({rockets:window.__launches,target:rockets.at(-1)&&[rockets.at(-1).tx,rockets.at(-1).ty]})');
+    assert(colorTap.rockets>colorStar.rockets,'Star tap did not fire a rocket');
+    assert.deepEqual(colorTap.target,[colorStar.x,colorStar.y]);
+    const colorDrag = await value('({x:skyStars[1].x,y:skyStars[1].y,rockets:window.__launches})');
+    await drag(colorDrag.x,colorDrag.y,30,24);
+    const colorMoved = await value('({x:skyStars[1].x,y:skyStars[1].y,rockets:window.__launches})');
+    assert(Math.abs(colorMoved.x-colorDrag.x-30)<3 && Math.abs(colorMoved.y-colorDrag.y-24)<3,'Star drag did not move it');
+    assert.equal(colorMoved.rockets,colorDrag.rockets,'Star drag fired a rocket');
+
+    for (const kind of ['rabbit','turtle']) {
+      const v = kind === 'rabbit' ? 'rabbit' : 'turtle';
+      const start = await value(`({x:${v}X,y:${v}Y,rockets:window.__launches})`);
+      await tap(start.x,start.y);
+      const tapped = await value(`({rockets:window.__launches,dir:${v}Dir})`);
+      assert.equal(tapped.rockets,start.rockets,`${kind} tap fired a rocket`);
+      const beforeDrag = await value(`({x:${v}X,y:${v}Y,rockets:window.__launches})`);
+      const dx=beforeDrag.x>viewport.width/2?-32:32;
+      await drag(beforeDrag.x,beforeDrag.y,dx,-28);
+      const moved = await value(`({x:${v}X,y:${v}Y,rockets:window.__launches})`);
+      assert(Math.abs(moved.x-beforeDrag.x-dx)<4 && Math.abs(moved.y-beforeDrag.y+28)<4,`${kind} drag did not move it`);
+      assert.equal(moved.rockets,beforeDrag.rockets,`${kind} drag fired a rocket`);
+    }
+
+    const eyeDrag = await value('({x:crocEye.x,y:crocEye.y,shown:crocShown,offsetX:crocOffsetX,offsetY:crocOffsetY,rockets:window.__launches})');
+    await drag(eyeDrag.x,eyeDrag.y,35,-25);
+    const eyeMoved = await value('({shown:crocShown,offsetX:crocOffsetX,offsetY:crocOffsetY,rockets:window.__launches})');
+    assert(Math.abs(eyeMoved.offsetX-eyeDrag.offsetX-35)<3 && Math.abs(eyeMoved.offsetY-eyeDrag.offsetY+25)<3,'Crocodile eye drag did not move it');
+    assert.equal(eyeMoved.shown,eyeDrag.shown,'Crocodile eye drag toggled the body');
+    assert.equal(eyeMoved.rockets,eyeDrag.rockets,'Crocodile eye drag fired a rocket');
+    await new Promise(resolve=>setTimeout(resolve,100));
+    const eye = await value('({x:crocEye.x,y:crocEye.y,shown:crocShown,rockets:window.__launches})');
+    await tap(eye.x,eye.y);
+    const eyeTap = await value('({shown:crocShown,rockets:window.__launches})');
+    assert.notEqual(eyeTap.shown,eye.shown,'Crocodile eye tap had no action');
+    assert.equal(eyeTap.rockets,eye.rockets,'Crocodile eye tap fired a rocket');
+    await new Promise(resolve=>setTimeout(resolve,100));
+    const overlap = await value('turtleDir=0;turtleX=Math.max(80,Math.min(W-90,crocGeom.x+120*crocGeom.s));turtleY=crocGeom.y+15*crocGeom.s;({x:turtleX,y:turtleY,underCroc:crocBodyHit(turtleX,turtleY),rockets:window.__launches})');
+    assert(overlap.underCroc,'Turtle and crocodile overlap setup failed');
+    await tap(overlap.x,overlap.y);
+    assert.equal(await value('window.__launches'),overlap.rockets,'Overlapping turtle tap fired a rocket');
+    await drag(overlap.x,overlap.y,30,-25);
+    const overlapMoved = await value('({x:turtleX,y:turtleY,rockets:window.__launches})');
+    assert(Math.abs(overlapMoved.x-overlap.x-30)<3 && Math.abs(overlapMoved.y-overlap.y+25)<3,'Overlapping turtle drag did not move it');
+    assert.equal(overlapMoved.rockets,overlap.rockets,'Overlapping turtle drag fired a rocket');
+    await value('turtleX=W-90;turtleY=H-28;turtleDir=0');
+    await new Promise(resolve=>setTimeout(resolve,100));
+    const body = await value('({x:crocGeom.x+120*crocGeom.s,y:crocGeom.y+20*crocGeom.s,offsetX:crocOffsetX,offsetY:crocOffsetY,rockets:window.__launches})');
+    await tap(body.x,body.y);
+    assert.equal(await value('window.__launches'),body.rockets,'Crocodile body tap fired a rocket');
+    await drag(body.x,body.y,36,-30);
+    const crocMoved = await value('({x:crocOffsetX,y:crocOffsetY,rockets:window.__launches})');
+    assert(Math.abs(crocMoved.x-body.offsetX-36)<3 && Math.abs(crocMoved.y-body.offsetY+30)<3,'Crocodile drag did not move it');
+    assert.equal(crocMoved.rockets,body.rockets,'Crocodile drag fired a rocket');
+
+    await value('rabbitX=60;rabbitY=H-28;rabbitDir=0');
+    await new Promise(resolve=>setTimeout(resolve,100));
+    const snout = await value('({x:crocSnout.x,y:crocSnout.y,open:crocOpen,rockets:window.__launches})');
+    await tap(snout.x,snout.y);
+    const snoutTap = await value('({open:crocOpen,rockets:window.__launches})');
+    assert.notEqual(snoutTap.open,snout.open,'Crocodile snout tap had no action');
+    assert.equal(snoutTap.rockets,snout.rockets,'Crocodile snout tap fired a rocket');
+
+    const background = await value('({x:W/2,y:H/2,rockets:window.__launches})');
+    await drag(background.x,background.y,35,25);
+    assert.equal(await value('window.__launches'),background.rockets,'Background drag fired a rocket');
+    await tap(background.x,background.y);
+    assert((await value('window.__launches'))>background.rockets,'Background tap did not fire a rocket');
+
+    console.log('Phone Chrome: number/star taps launch; number/star/animal/crocodile drags move; animal/crocodile taps do not launch; crocodile click actions and background gesture behavior pass. PASS');
+  } finally { ws.close(); }
+}
+main().catch(e => { console.error(e); process.exitCode=1; });
