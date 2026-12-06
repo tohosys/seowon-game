@@ -2,7 +2,6 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 
-const imageExt = new Set(['.jpg', '.jpeg', '.png', '.gif', '.webp', '.bmp']);
 const videoExt = new Set(['.mp4', '.webm', '.mov', '.m4v', '.avi']);
 
 function sourceFolder() {
@@ -30,7 +29,6 @@ const files = fs.readdirSync(folder, { withFileTypes: true })
   .filter((d) => d.isFile())
   .map((d) => {
     const ext = path.extname(d.name).toLowerCase();
-    if (imageExt.has(ext)) return { name: d.name, type: 'image' };
     if (videoExt.has(ext)) return { name: d.name, type: 'video' };
     return null;
   })

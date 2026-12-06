@@ -14,5 +14,5 @@
 1. 기존 dist 폴더는 build_windows.bat이 새로 생성합니다.
 2. build_windows.bat 실행
 3. 먼저 dist\win-unpacked\SeowonGame.exe 실행
-4. 클릭/불꽃/달/악어 동작 확인
+4. 클릭/불꽃/악어 동작과 달 클릭 시 미디어가 열리지 않는지 확인
 5. 최종 단일 파일은 dist\SeowonGame.exe

@@ -15,14 +15,6 @@
 <style>
 html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#07152d;font-family:"Malgun Gothic","Apple SD Gothic Neo",sans-serif;touch-action:manipulation;overscroll-behavior:none}
 canvas{width:100vw;height:100vh;display:block;cursor:pointer;touch-action:none}
-#veil{display:none;position:fixed;inset:0;background:#0009;z-index:19;touch-action:none}
-#stage{display:none;position:fixed;z-index:20;inset:0;align-items:center;justify-content:center;pointer-events:none}
-#media{display:none;max-width:88vw;max-height:84vh;border:8px solid white;border-radius:24px;box-shadow:0 15px 60px #000d;background:#fff;pointer-events:auto;touch-action:none}
-#video{display:none;position:fixed;z-index:21;left:6vw;top:8vh;width:88vw;height:84vh;object-fit:contain;background:#000;pointer-events:auto;outline:8px solid #fff;touch-action:none}
-#veil.show,#media.show,#video.show{display:block}
-#stage.show{display:flex}
-#media.show{animation:pop .25s ease-out}
-@keyframes pop{from{transform:scale(.55);opacity:0}to{transform:scale(1);opacity:1}}
 #menuBtn{position:fixed;z-index:40;top:max(12px,env(safe-area-inset-top));left:max(12px,env(safe-area-inset-left));width:48px;height:48px;padding:0;border:0;border-radius:14px;background:#ffffff26;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px}
 #menuBtn[hidden]{display:none}
 #menuBtn span{display:block;width:20px;height:2px;border-radius:2px;background:#fff}
@@ -48,11 +40,6 @@ canvas{width:100vw;height:100vh;display:block;cursor:pointer;touch-action:none}
 <body>
 <div id="gate"><img src="splash/start.png" alt="" draggable="false"></div>
 <canvas id="c"></canvas>
-<div id="veil"></div>
-<div id="stage">
-<img id="media" alt="">
-<video id="video" playsinline webkit-playsinline preload="auto"></video>
-</div>
 <button id="menuBtn" type="button" aria-label="게임 정보"><span></span><span></span><span></span></button>
 <div id="scrim" hidden>
 <section id="panel">
@@ -64,16 +51,14 @@ canvas{width:100vw;height:100vh;display:block;cursor:pointer;touch-action:none}
 </dl>
 <h2>설정</h2>
 <label class="setting">효과음 <input id="soundRange" type="range" min="0" max="100" step="5" value="100"><b id="soundLabel">100%</b></label>
-<label class="setting">사진 넘김 <input id="slideRange" type="range" min="3" max="12" step="1" value="5"><b id="slideLabel">5초</b></label>
 <div class="setting">별 <span class="pick"><button type="button" id="skyColor">색깔</button><button type="button" id="skyNum">숫자</button></span></div>
 </section>
 </div>
 <script>
 const c=document.getElementById('c'),ctx=c.getContext('2d');
-const veil=document.getElementById('veil'), stage=document.getElementById('stage'), media=document.getElementById('media'), video=document.getElementById('video');
-let W,H,dpr,particles=[],rings=[],audioCtx,lastClick=0,lastX=0,lastY=0,mediaIndex=0,mediaList=[];
-let slideshow=false, slideTimer=0, showToken=0, slideSeconds=5, soundLevel=1, masterGain=null, menuOpen=false, videoWasPlaying=false;
-let moon={x:0,y:0,r:72}, turtleX=120,turtleY=0,rabbitX=240,rabbitY=0,turtleDir=0,rabbitDir=0,turtleFace=1,rabbitFace=1,animalT=0,animalsPlaced=false,crocOpen=false,crocJaw=0,crocTimer=0,crocShown=false,crocSize=1,crocSizeTarget=1,crocMax=1.8,crocOffsetX=0,crocOffsetY=0,crocGeom={x:96,y:0,s:1},crocTeeth=[],crocEye={x:0,y:0,r:22},crocSnout={x:0,y:0,r:0},crocBlink=0,crocNextBlink=0;
+let W,H,dpr,particles=[],rings=[],audioCtx,lastClick=0,lastX=0,lastY=0;
+let soundLevel=1, masterGain=null, menuOpen=false;
+let moon={x:0,y:0,r:72}, turtleX=120,turtleY=0,rabbitX=240,rabbitY=0,turtleDir=0,rabbitDir=0,turtleFace=1,rabbitFace=1,animalT=0,animalsPlaced=false,crocOpen=false,crocJaw=0,crocTimer=0,crocShown=false,crocSize=1,crocSizeTarget=1,crocMax=1.8,crocOffsetX=0,crocOffsetY=0,crocGeom={x:96,y:0,s:1},crocTeeth=[],crocEye={x:0,y:0,rx:16,ry:14},crocSnout={x:0,y:0,r:0},crocBlink=0,crocNextBlink=0;
 const TAU=Math.PI*2;
 const starCols=[[255,64,72],[255,145,40],[255,214,48],[64,206,92],[62,146,255],[72,64,220],[176,92,255]];
 let skyMode='color', chosenCol=starCols[0], chosenMark=null;
@@ -87,24 +72,10 @@ function resize(){
  layoutStars();
 } resize();addEventListener('resize',resize);
 
-async function loadFiles(){
- try{
-  if(window.seowonAPI){
-   mediaList=await window.seowonAPI.listMedia();
-   return;
-  }
-  const res=await fetch('media/manifest.json');
-  if(!res.ok) throw new Error('manifest');
-  mediaList=await res.json();
- } catch(e){}
-}
-loadFiles();
-
 function loadSettings(){
  try{
-  const s=localStorage.getItem('seowon-sound'), d=localStorage.getItem('seowon-slide'), m=localStorage.getItem('seowon-sky');
+  const s=localStorage.getItem('seowon-sound'), m=localStorage.getItem('seowon-sky');
   if(s!=null && s!=='') soundLevel=Math.min(1,Math.max(0,Number(s)));
-  if(d!=null && d!=='') slideSeconds=Math.min(12,Math.max(3,Math.round(Number(d))||5));
   if(m==='number'||m==='color') skyMode=m;
  }catch(e){}
 }
@@ -195,9 +166,20 @@ function starHit(px,py){
  let best=null, bestD=1e9;
  for(const s of skyStars){
   const d=Math.hypot(px-s.x,py-s.y);
-  if(d<s.r+18 && d<bestD){ best=s; bestD=d; }
+  const hit=s.n?d<=s.r:starShapeHit(px-s.x,py-s.y,s.r+(s===chosenMark?3:0));
+  if(hit && d<bestD){ best=s; bestD=d; }
  }
  return best;
+}
+function starShapeHit(px,py,r){
+ let inside=false, prevX=0, prevY=-r;
+ for(let i=1;i<=10;i++){
+  const a=-Math.PI/2+(i%10)*Math.PI/5, radius=i%2?r*.42:r;
+  const x=Math.cos(a)*radius, y=Math.sin(a)*radius;
+  if((y>py)!==(prevY>py) && px<(prevX-x)*(py-y)/(prevY-y)+x) inside=!inside;
+  prevX=x; prevY=y;
+ }
+ return inside;
 }
 function drawStarShape(r){
  ctx.beginPath();
@@ -265,84 +247,6 @@ function drawRockets(){
 function makeBubbles(x,y){for(let i=0;i<25;i++)bubbleParticles.push({x:x+(Math.random()-.5)*30,y:y+(Math.random()-.5)*15,vx:(Math.random()-.5)*2,vy:-2-Math.random()*3,r:8+Math.random()*22,life:140+Math.random()*60,h:Math.random()*360});sound(4)}
 const bubbleParticles=[];
 
-function clearSlideTimer(){clearTimeout(slideTimer);slideTimer=0}
-function armSlide(){
- clearSlideTimer();
- const token=showToken;
- slideTimer=setTimeout(()=>{ if(slideshow && token===showToken) showNextMedia() },slideSeconds*1000);
-}
-function hidePicture(){
- media.classList.remove('show');
- video.onloadeddata=null;
- video.pause();
- video.removeAttribute('src');
- video.load();
- video.classList.remove('show');
-}
-function playVideo(){
- video.playsInline=true;
- video.muted=false;
- const pending=video.play();
- if(pending&&pending.catch) pending.catch(()=>{ video.muted=true; video.play().catch(()=>{}); });
-}
-async function showNextMedia(){
- if(!mediaList.length){await loadFiles()}
- if(!mediaList.length){slideshow=false;clearSlideTimer();return}
- slideshow=true;
- const token=++showToken;
- const f=mediaList[mediaIndex++%mediaList.length];
- let url=f.path;
- if(window.seowonAPI) url=await window.seowonAPI.mediaUrl(f.path);
- if(!slideshow||token!==showToken) return;
- veil.classList.add('show'); stage.classList.add('show');
- if(f.type==='video'){
-  media.classList.remove('show');
-  video.onloadeddata=()=>{ video.onloadeddata=null; playVideo(); };
-  video.src=url;
-  video.classList.add('show');
-  if(video.readyState>=2) playVideo();
- }else{
-  hidePicture();
-  media.src=url; media.classList.add('show');
- }
- armSlide();
-}
-function showPrevMedia(){
- if(!mediaList.length) return;
- mediaIndex=(mediaIndex-2+mediaList.length)%mediaList.length;
- showNextMedia();
-}
-function hideMedia(){
- veil.classList.remove('show'); stage.classList.remove('show'); hidePicture();
-}
-function stopSlideshow(){slideshow=false;showToken++;clearSlideTimer();hideMedia()}
-function onOverlayClick(e){
- if(moonHit(e.clientX,e.clientY)){showNextMedia();sound(2);return}
- stopSlideshow();
-}
-let swipe=null;
-function onViewDown(e){
- if(!slideshow||e.button>0) return;
- swipe={x:e.clientX,y:e.clientY,id:e.pointerId};
- try{e.currentTarget.setPointerCapture(e.pointerId)}catch(err){}
-}
-function onViewUp(e){
- if(!swipe||e.pointerId!==swipe.id) return;
- const dx=e.clientX-swipe.x, dy=e.clientY-swipe.y;
- swipe=null;
- if(Math.abs(dx)>=56 && Math.abs(dx)>Math.abs(dy)){
-  if(dx<0) showNextMedia(); else showPrevMedia();
-  return;
- }
- onOverlayClick(e);
-}
-function onViewCancel(e){ if(swipe&&e.pointerId===swipe.id) swipe=null }
-[media,video,veil].forEach(el=>{
- el.addEventListener('pointerdown',onViewDown);
- el.addEventListener('pointerup',onViewUp);
- el.addEventListener('pointercancel',onViewCancel);
-});
-
 function moonHit(x,y){return Math.hypot(x-moon.x,y-moon.y)<moon.r+25}
 c.addEventListener('pointerdown',e=>{
  if(menuOpen||pointerAction||e.button>0) return;
@@ -405,7 +309,7 @@ c.addEventListener('pointerup',e=>{
    crocSizeTarget=Math.min(crocMax,crocSizeTarget+(crocMax-1)/5);sound(1);
   }
  }else if(action.kind==='moon'){
-  showNextMedia();sound(2);
+  return;
  }else{
   const now=performance.now(), dbl=now-lastClick<360;
   const near=Math.hypot(e.clientX-lastX,e.clientY-lastY)<48;
@@ -447,7 +351,13 @@ function bg(t){
  ctx.fillStyle='#0a2634';ctx.beginPath();ctx.moveTo(0,H);ctx.quadraticCurveTo(W*.18,H-120,W*.38,H-65);ctx.quadraticCurveTo(W*.58,H-135,W*.78,H-60);ctx.quadraticCurveTo(W*.9,H-25,W,H-100);ctx.lineTo(W,H);ctx.fill();
 }
 
-const rabbitBox={l:-28,r:42,t:-72,b:22,yScale:.9}, turtleBox={l:-38,r:52,t:-28,b:28,yScale:1};
+const rabbitBox={yScale:.9,hit:(x,y)=>
+ ellipseHit(x,y,0,0,25,18)||ellipseHit(x,y,22,-18,17,16)||
+ ellipseHit(x,y,14,-43,7,25)||ellipseHit(x,y,28,-43,7,25)},
+ turtleBox={yScale:1,hit:(x,y)=>ellipseHit(x,y,0,0,34,23)||ellipseHit(x,y,36,-2,11,11)};
+function ellipseHit(x,y,cx,cy,rx,ry){
+ return ((x-cx)/rx)**2+((y-cy)/ry)**2<=1;
+}
 function placeAnimals(){
  if(!W) return;
  layoutCroc();
@@ -466,11 +376,9 @@ function placeAnimals(){
 }
 function animalSteer(px,py,ox,oy,face,box){
  const lx=(px-ox)/face, ly=(py-oy)/box.yScale;
- if(lx<box.l||lx>box.r||ly<box.t||ly>box.b) return null;
- const mid=(box.l+box.r)/2, screenMid=ox+face*mid;
- const band=Math.max(26,(box.r-box.l)*.3);
- if(Math.abs(px-screenMid)<=band/2) return 0;
- return px<screenMid?-1:1;
+ if(!box.hit(lx,ly)) return null;
+ if(Math.abs(px-ox)<=13) return 0;
+ return px<ox?-1:1;
 }
 function stepAnimals(t){
  if(!animalT){ animalT=t; return; }
@@ -488,12 +396,33 @@ function layoutCroc(){
  crocGeom.x=16+28*crocGeom.s+crocOffsetX;
  crocGeom.y=H-128*crocGeom.s+crocOffsetY;
 }
-function crocEyeHit(px,py){return Math.hypot(px-crocEye.x,py-crocEye.y)<crocEye.r}
-function crocSnoutHit(px,py){return crocSnout.r>0&&Math.hypot(px-crocSnout.x,py-crocSnout.y)<crocSnout.r}
+function crocEyeHit(px,py){return ellipseHit(px,py,crocEye.x,crocEye.y,crocEye.rx,crocEye.ry)}
+function segmentDistance(px,py,ax,ay,bx,by){
+ const dx=bx-ax,dy=by-ay;
+ const t=Math.max(0,Math.min(1,((px-ax)*dx+(py-ay)*dy)/(dx*dx+dy*dy)));
+ return Math.hypot(px-ax-t*dx,py-ay-t*dy);
+}
+function crocSnoutHit(px,py){
+ if(!crocShown) return false;
+ const {x,y,s}=crocGeom, lx=(px-x)/s, ly=(py-y)/s;
+ const upper=236, lower=232, ua=-crocJaw*.5, la=crocJaw*.62;
+ const ux=76+upper*Math.cos(ua), uy=upper*Math.sin(ua);
+ const lxEnd=76+lower*Math.cos(la), lyEnd=4+lower*Math.sin(la);
+ if(segmentDistance(lx,ly,76,0,ux,uy)<=10 || segmentDistance(lx,ly,76,4,lxEnd,lyEnd)<=10) return true;
+ if(crocJaw<.2 || lx<80 || lx>Math.min(ux,lxEnd)) return false;
+ const top=(lx-76)/(ux-76)*uy, bottom=4+(lx-76)/(lxEnd-76)*(lyEnd-4);
+ return ly>=top&&ly<=bottom;
+}
 function crocBodyHit(px,py){
  if(!crocShown) return false;
  const {x,y,s}=crocGeom;
- return px>=x-190*s&&px<=x+310*s&&py>=y-70*s&&py<=y+70*s;
+ const lx=(px-x)/s, ly=(py-y)/s;
+ if(ellipseHit(lx,ly,58,-10,22,16) || ellipseHit(lx,ly,-28,36,18,27) || ellipseHit(lx,ly,24,34,18,27)) return true;
+ if(lx < -188 || lx > 74) return false;
+ const t=Math.max(0,Math.min(1,(lx+188)/142));
+ const top=lx<=-46?(1-t)**2*22+2*(1-t)*t*4+t*t*10:10-12*(lx+46)/120;
+ const bottom=22+12*Math.min(1,(lx+188)/58);
+ return ly>=top&&ly<=bottom;
 }
 function crocPlanBlink(now){crocNextBlink=now+2000+Math.random()*3000}
 function crocUpdateBlink(now){
@@ -512,7 +441,7 @@ function screenPoint(lx,ly){
 function tooth(x,y,w,h){
  ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(x+w,y);ctx.lineTo(x+w*.5,y+h);ctx.closePath();ctx.fill();ctx.stroke();
  const tip=screenPoint(x+w*.5,y+h*.75);
- crocTeeth.push({x:tip.x,y:tip.y,r:Math.max(15,11*crocGeom.s)});
+ crocTeeth.push({x:tip.x,y:tip.y,r:Math.max(5,6*crocGeom.s)});
 }
 function crocToggleMouth(){
  clearTimeout(crocTimer);
@@ -596,7 +525,8 @@ function crocodile(){
  ctx.restore();
  }
  const eye=screenPoint(50,-24);
- crocEye.x=eye.x; crocEye.y=eye.y; crocEye.r=crocShown?Math.max(28,18*s):Math.max(48,22*s);
+ crocEye.x=eye.x; crocEye.y=eye.y;
+ crocEye.rx=Math.max(16,15*s); crocEye.ry=Math.max(14,13*s);
  const lid=Math.max(0,1-crocBlink);
  ctx.fillStyle='#f4f7fb'; ctx.beginPath(); ctx.ellipse(50,-24,13,Math.max(1.1,11*lid),0,0,TAU); ctx.fill();
  ctx.strokeStyle='#234824'; ctx.lineWidth=2; ctx.stroke();
@@ -626,28 +556,19 @@ function frame(t){
 }
 const menuBtn=document.getElementById('menuBtn'), scrim=document.getElementById('scrim');
 const soundRange=document.getElementById('soundRange'), soundLabel=document.getElementById('soundLabel');
-const slideRange=document.getElementById('slideRange'), slideLabel=document.getElementById('slideLabel');
 function paintSoundLabel(){ soundLabel.textContent=soundLevel<=0?'끄기':Math.round(soundLevel*100)+'%'; }
 function openMenu(){
  menuOpen=true;
  scrim.hidden=false;
  menuBtn.hidden=true;
- clearSlideTimer();
- videoWasPlaying=slideshow && video.classList.contains('show') && !video.paused;
- if(videoWasPlaying) video.pause();
 }
 function closeMenu(){
  menuOpen=false;
  scrim.hidden=true;
  menuBtn.hidden=false;
- if(videoWasPlaying && slideshow){ video.play().catch(()=>{}); }
- videoWasPlaying=false;
- if(slideshow) armSlide();
 }
 soundRange.value=String(Math.round(soundLevel*100));
-slideRange.value=String(slideSeconds);
 paintSoundLabel();
-slideLabel.textContent=slideSeconds+'초';
 menuBtn.addEventListener('click',openMenu);
 document.getElementById('menuClose').addEventListener('click',closeMenu);
 scrim.addEventListener('click',e=>{ if(e.target===scrim) closeMenu(); });
@@ -658,11 +579,6 @@ soundRange.addEventListener('input',()=>{
  paintSoundLabel();
 });
 soundRange.addEventListener('change',()=>{ if(soundLevel>0){ menuOpen=false; sound(2); menuOpen=true; } });
-slideRange.addEventListener('input',()=>{
- slideSeconds=Number(slideRange.value);
- slideLabel.textContent=slideSeconds+'초';
- try{ localStorage.setItem('seowon-slide',String(slideSeconds)); }catch(e){}
-});
 const skyColor=document.getElementById('skyColor'), skyNum=document.getElementById('skyNum');
 function paintSky(){ skyColor.classList.toggle('on',skyMode==='color'); skyNum.classList.toggle('on',skyMode==='number'); }
 function setSky(mode){

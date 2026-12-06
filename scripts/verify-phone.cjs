@@ -1,11 +1,11 @@
 // Run after serving the repo on port 5173, connecting the phone with
 // `adb reverse tcp:5173 tcp:5173` and `adb forward tcp:9222 localabstract:chrome_devtools_remote`,
-// and opening http://127.0.0.1:5173/ in the phone's Chrome browser.
+// and opening http://127.0.0.1:5173/?test=touch-hit in the phone's Chrome browser.
 const assert = require('node:assert/strict');
 
 async function main() {
   const pages = await (await fetch('http://127.0.0.1:9222/json')).json();
-  const page = pages.find(p => p.type === 'page' && p.url.includes('127.0.0.1:5173'));
+  const page = pages.find(p => p.type === 'page' && p.url.includes('127.0.0.1:5173/?test=touch-hit'));
   assert(page, 'Game page is not open in phone Chrome');
   const ws = new WebSocket(page.webSocketDebuggerUrl);
   await new Promise((resolve, reject) => { ws.onopen = resolve; ws.onerror = reject; });
@@ -49,6 +49,9 @@ async function main() {
   }
   try {
     const viewport = await value("gate.hidden=true;setSky('number');layoutStars();soundLevel=0;rockets.length=0;window.__originalLaunchRocket ||= launchRocket;window.__launches=0;launchRocket=(...args)=>{window.__launches++;return window.__originalLaunchRocket(...args)};crocShown=false;crocOffsetX=0;crocOffsetY=0;animalsPlaced=false;placeAnimals();rabbitDir=0;turtleDir=0;({width:W,height:H})");
+    const moon = await value('({x:moon.x,y:moon.y})');
+    await tap(moon.x,moon.y);
+    assert.equal(await value("document.getElementById('stage')===null && document.getElementById('media')===null && window.__launches===0"),true,'Moon tap opened media or fired a rocket');
     const star = await value('({x:skyStars[0].x,y:skyStars[0].y,n:skyStars[0].n})');
     const beforeTap = await value('window.__launches');
     await tap(star.x,star.y);
@@ -98,13 +101,24 @@ async function main() {
     assert.equal(eyeMoved.shown,eyeDrag.shown,'Crocodile eye drag toggled the body');
     assert.equal(eyeMoved.rockets,eyeDrag.rockets,'Crocodile eye drag fired a rocket');
     await new Promise(resolve=>setTimeout(resolve,100));
+    const nearRabbit = await value('rabbitX=crocEye.x+30;rabbitY=crocEye.y+40;rabbitDir=0;({x:crocEye.x+28,y:crocEye.y,crocX:crocOffsetX,crocY:crocOffsetY,rabbitX,rabbitY,selected:animalSteer(crocEye.x+28,crocEye.y,rabbitX,rabbitY,rabbitFace,rabbitBox)!==null||crocEyeHit(crocEye.x+28,crocEye.y),rockets:window.__launches})');
+    assert.equal(nearRabbit.selected,false,'Nearby empty space was classified as an object');
+    await drag(nearRabbit.x,nearRabbit.y,20,-20);
+    const nearMoved = await value('({crocX:crocOffsetX,crocY:crocOffsetY,rabbitX,rabbitY,rockets:window.__launches})');
+    assert.equal(nearMoved.crocX,nearRabbit.crocX,'Dragging near rabbit moved crocodile');
+    assert.equal(nearMoved.crocY,nearRabbit.crocY,'Dragging near rabbit moved crocodile');
+    assert.equal(nearMoved.rabbitX,nearRabbit.rabbitX,'Dragging outside rabbit moved rabbit');
+    assert.equal(nearMoved.rabbitY,nearRabbit.rabbitY,'Dragging outside rabbit moved rabbit');
+    assert.equal(nearMoved.rockets,nearRabbit.rockets,'Dragging empty space launched a rocket');
+    await value('rabbitX=W-70;rabbitY=H-145');
+    await new Promise(resolve=>setTimeout(resolve,100));
     const eye = await value('({x:crocEye.x,y:crocEye.y,shown:crocShown,rockets:window.__launches})');
     await tap(eye.x,eye.y);
     const eyeTap = await value('({shown:crocShown,rockets:window.__launches})');
     assert.notEqual(eyeTap.shown,eye.shown,'Crocodile eye tap had no action');
     assert.equal(eyeTap.rockets,eye.rockets,'Crocodile eye tap fired a rocket');
     await new Promise(resolve=>setTimeout(resolve,100));
-    const overlap = await value('turtleDir=0;turtleX=Math.max(80,Math.min(W-90,crocGeom.x+120*crocGeom.s));turtleY=crocGeom.y+15*crocGeom.s;({x:turtleX,y:turtleY,underCroc:crocBodyHit(turtleX,turtleY),rockets:window.__launches})');
+    const overlap = await value('turtleDir=0;turtleX=Math.max(80,Math.min(W-90,crocGeom.x+20*crocGeom.s));turtleY=crocGeom.y+20*crocGeom.s;({x:turtleX,y:turtleY,underCroc:crocBodyHit(turtleX,turtleY),rockets:window.__launches})');
     assert(overlap.underCroc,'Turtle and crocodile overlap setup failed');
     await tap(overlap.x,overlap.y);
     assert.equal(await value('window.__launches'),overlap.rockets,'Overlapping turtle tap fired a rocket');
@@ -114,7 +128,7 @@ async function main() {
     assert.equal(overlapMoved.rockets,overlap.rockets,'Overlapping turtle drag fired a rocket');
     await value('turtleX=W-90;turtleY=H-28;turtleDir=0');
     await new Promise(resolve=>setTimeout(resolve,100));
-    const body = await value('({x:crocGeom.x+120*crocGeom.s,y:crocGeom.y+20*crocGeom.s,offsetX:crocOffsetX,offsetY:crocOffsetY,rockets:window.__launches})');
+    const body = await value('({x:crocGeom.x+20*crocGeom.s,y:crocGeom.y+20*crocGeom.s,offsetX:crocOffsetX,offsetY:crocOffsetY,rockets:window.__launches})');
     await tap(body.x,body.y);
     assert.equal(await value('window.__launches'),body.rockets,'Crocodile body tap fired a rocket');
     await drag(body.x,body.y,36,-30);
@@ -136,7 +150,7 @@ async function main() {
     await tap(background.x,background.y);
     assert((await value('window.__launches'))>background.rockets,'Background tap did not fire a rocket');
 
-    console.log('Phone Chrome: number/star taps launch; number/star/animal/crocodile drags move; animal/crocodile taps do not launch; crocodile click actions and background gesture behavior pass. PASS');
+    console.log('Phone Chrome: moon opens no media; number/star taps launch; object drags move; near-rabbit drag leaves crocodile still; animal/crocodile taps launch no rocket. PASS');
   } finally { ws.close(); }
 }
 main().catch(e => { console.error(e); process.exitCode=1; });

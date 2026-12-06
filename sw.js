@@ -1,4 +1,4 @@
-const CACHE = 'seowon-pwa-v4';
+const CACHE = 'seowon-pwa-v5';
 const CORE = [
   './',
   './index.html',
@@ -14,11 +14,6 @@ self.addEventListener('install', (event) => {
   event.waitUntil((async () => {
     const cache = await caches.open(CACHE);
     await cache.addAll(CORE);
-    try {
-      const res = await fetch('./media/manifest.json');
-      const list = await res.json();
-      await cache.addAll(list.map((item) => new URL(item.path, self.location).href));
-    } catch (e) {}
     await self.skipWaiting();
   })());
 });
