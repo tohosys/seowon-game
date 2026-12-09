@@ -1,7 +1,8 @@
 {
   "name": "서원 게임 No1. 추석 불꽃놀이",
   "short_name": "서원게임",
-  "description": "달을 누르면 사진과 영상이 나오는 서원 게임",
+  "description": "숫자와 별로 불꽃놀이를 즐기고 악어, 토끼, 거북이를 움직이는 서원 게임",
+  "id": "./",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
