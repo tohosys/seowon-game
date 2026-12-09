@@ -72,6 +72,16 @@ async function main() {
     assert.deepEqual(starTap.target,[star.x,star.y]);
     assert.equal(starTap.x,star.x);
 
+    const firstMove = await value('({x:skyStars[1].x,y:skyStars[1].y,rockets:window.__launches})');
+    await touch('touchStart',firstMove.x,firstMove.y);
+    await touch('touchMove',firstMove.x+4,firstMove.y+3);
+    const instantStar = await value('({x:skyStars[1].x,y:skyStars[1].y})');
+    assert(Math.abs(instantStar.x-firstMove.x-4)<2 && Math.abs(instantStar.y-firstMove.y-3)<2,'Number did not follow the first small move');
+    await touch('touchEnd',firstMove.x+4,firstMove.y+3);
+    const shortTap = await value('({x:skyStars[1].x,y:skyStars[1].y,rockets:window.__launches})');
+    assert(Math.abs(shortTap.x-firstMove.x)<2 && Math.abs(shortTap.y-firstMove.y)<2,'Short number tap left it displaced');
+    assert(shortTap.rockets>firstMove.rockets,'Short number tap did not launch');
+
     const dragStar = await value('({x:skyStars[1].x,y:skyStars[1].y})');
     const rocketCount = await value('window.__launches');
     await drag(dragStar.x,dragStar.y,35,25);
@@ -98,7 +108,12 @@ async function main() {
       await tap(start.x,start.y);
       const tapped = await value(`({rockets:window.__launches,dir:${v}Dir})`);
       assert.equal(tapped.rockets,start.rockets,`${kind} tap fired a rocket`);
-      await jitterTap(start.x+15,start.y);
+      const firstDx=start.x>viewport.width/2?-5:5;
+      await touch('touchStart',start.x+15,start.y);
+      await touch('touchMove',start.x+15+firstDx,start.y+4);
+      const following = await value(`({x:${v}X,y:${v}Y})`);
+      assert(Math.abs(following.x-start.x-firstDx)<2 && Math.abs(following.y-start.y-4)<2,`${kind} did not follow the first small move`);
+      await touch('touchEnd',start.x+15+firstDx,start.y+4);
       const jittered = await value(`({dir:${v}Dir,rockets:window.__launches})`);
       assert.equal(jittered.dir,1,`${kind} small finger movement suppressed its tap`);
       assert.equal(jittered.rockets,start.rockets,`${kind} small finger movement fired a rocket`);
@@ -134,8 +149,12 @@ async function main() {
     const eyeTap = await value('({shown:crocShown,rockets:window.__launches})');
     assert.equal(eyeTap.shown,true,'Crocodile eye tap did not reveal the body');
     assert.equal(eyeTap.rockets,eye.rockets,'Crocodile eye tap fired a rocket');
+    await value('turtleX=crocEye.x;turtleY=crocEye.y;turtleDir=0');
     await tap(eye.x,eye.y);
-    assert.equal(await value('crocShown'),true,'Crocodile eye tap hid the body');
+    assert.equal(await value('crocShown'),false,'Eye tap did not hide crocodile when another animal overlapped');
+    await value('turtleX=W-90;turtleY=H-28;turtleDir=0');
+    await tap(eye.x,eye.y);
+    assert.equal(await value('crocShown'),true,'Crocodile eye tap did not show the body again');
     await new Promise(resolve=>setTimeout(resolve,100));
     const overlap = await value('turtleDir=0;turtleX=Math.max(80,Math.min(W-90,crocGeom.x+20*crocGeom.s));turtleY=crocGeom.y+20*crocGeom.s;({x:turtleX,y:turtleY,underCroc:crocBodyHit(turtleX,turtleY),rockets:window.__launches})');
     assert(overlap.underCroc,'Turtle and crocodile overlap setup failed');
@@ -150,7 +169,12 @@ async function main() {
     const body = await value('({x:crocGeom.x+20*crocGeom.s,y:crocGeom.y+20*crocGeom.s,offsetX:crocOffsetX,offsetY:crocOffsetY,rockets:window.__launches})');
     await tap(body.x,body.y);
     assert.equal(await value('window.__launches'),body.rockets,'Crocodile body tap fired a rocket');
-    await drag(body.x,body.y,36,-30);
+    await touch('touchStart',body.x,body.y);
+    await touch('touchMove',body.x+5,body.y-4);
+    const instantCroc = await value('({x:crocOffsetX,y:crocOffsetY})');
+    assert(Math.abs(instantCroc.x-body.offsetX-5)<2 && Math.abs(instantCroc.y-body.offsetY+4)<2,'Crocodile body did not follow the first small move');
+    await touch('touchMove',body.x+36,body.y-30);
+    await touch('touchEnd',body.x+36,body.y-30);
     const crocMoved = await value('({x:crocOffsetX,y:crocOffsetY,rockets:window.__launches})');
     assert(Math.abs(crocMoved.x-body.offsetX-36)<3 && Math.abs(crocMoved.y-body.offsetY+30)<3,'Crocodile drag did not move it');
     assert.equal(crocMoved.rockets,body.rockets,'Crocodile drag fired a rocket');
@@ -169,7 +193,7 @@ async function main() {
     await tap(background.x,background.y);
     assert((await value('window.__launches'))>background.rockets,'Background tap did not fire a rocket');
 
-    console.log('Phone Chrome: eye tap reveals crocodile; small touch movement still counts as animal/eye tap; object drags move; canvas has no touch highlight; rockets and empty-space behavior pass. PASS');
+    console.log('Phone Chrome: objects follow the first small touch move; short touch still clicks; eye tap hides and shows crocodile with priority; drag, rocket, and background behavior pass. PASS');
   } finally { ws.close(); }
 }
 main().catch(e => { console.error(e); process.exitCode=1; });

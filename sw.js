@@ -1,4 +1,4 @@
-const CACHE = 'seowon-pwa-v6';
+const CACHE = 'seowon-pwa-v7';
 const CORE = [
   './',
   './index.html',
