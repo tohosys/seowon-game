@@ -1,12 +1,16 @@
 // Run after serving the repo on port 5173, connecting the phone with
 // `adb reverse tcp:5173 tcp:5173` and `adb forward tcp:9222 localabstract:chrome_devtools_remote`,
 // and opening http://127.0.0.1:5173/?test=touch-hit in the phone's Chrome browser.
+// Pass a different full URL as the first argument when avoiding an old test tab/cache.
 const assert = require('node:assert/strict');
 
 async function main() {
   const pages = await (await fetch('http://127.0.0.1:9222/json')).json();
-  const page = pages.find(p => p.type === 'page' && p.url.includes('127.0.0.1:5173/?test=touch-hit'));
+  const testUrl = process.argv[2] || 'http://127.0.0.1:5173/?test=touch-hit';
+  const page = pages.find(p => p.type === 'page' && p.url === testUrl);
   assert(page, 'Game page is not open in phone Chrome');
+  const activated = await fetch('http://127.0.0.1:9222/json/activate/' + page.id);
+  assert(activated.ok, 'Could not activate the game tab');
   const ws = new WebSocket(page.webSocketDebuggerUrl);
   await new Promise((resolve, reject) => { ws.onopen = resolve; ws.onerror = reject; });
   let id = 0;
@@ -41,6 +45,11 @@ async function main() {
     await touch('touchStart',x,y);
     await touch('touchEnd',x,y);
   }
+  async function jitterTap(x,y) {
+    await touch('touchStart',x,y);
+    await touch('touchMove',x+10,y+8);
+    await touch('touchEnd',x+10,y+8);
+  }
   async function drag(x,y,dx,dy) {
     await touch('touchStart',x,y);
     await touch('touchMove',x+dx/2,y+dy/2);
@@ -49,6 +58,9 @@ async function main() {
   }
   try {
     const viewport = await value("gate.hidden=true;setSky('number');layoutStars();soundLevel=0;rockets.length=0;window.__originalLaunchRocket ||= launchRocket;window.__launches=0;launchRocket=(...args)=>{window.__launches++;return window.__originalLaunchRocket(...args)};crocShown=false;crocOffsetX=0;crocOffsetY=0;animalsPlaced=false;placeAnimals();rabbitDir=0;turtleDir=0;({width:W,height:H})");
+    assert.equal(await value('Math.abs(c.getBoundingClientRect().top-visualViewport.offsetTop)<2 && Math.abs(H-visualViewport.height)<2'),true,'Canvas misses the visible phone viewport');
+    assert.equal(await value('getComputedStyle(c).userSelect'),'none','Canvas is selectable on touch');
+    assert.equal(await value('getComputedStyle(c).webkitTapHighlightColor'),'rgba(0, 0, 0, 0)','Canvas touch highlight is visible');
     const moon = await value('({x:moon.x,y:moon.y})');
     await tap(moon.x,moon.y);
     assert.equal(await value("document.getElementById('stage')===null && document.getElementById('media')===null && window.__launches===0"),true,'Moon tap opened media or fired a rocket');
@@ -86,6 +98,11 @@ async function main() {
       await tap(start.x,start.y);
       const tapped = await value(`({rockets:window.__launches,dir:${v}Dir})`);
       assert.equal(tapped.rockets,start.rockets,`${kind} tap fired a rocket`);
+      await jitterTap(start.x+15,start.y);
+      const jittered = await value(`({dir:${v}Dir,rockets:window.__launches})`);
+      assert.equal(jittered.dir,1,`${kind} small finger movement suppressed its tap`);
+      assert.equal(jittered.rockets,start.rockets,`${kind} small finger movement fired a rocket`);
+      await value(`${v}Dir=0`);
       const beforeDrag = await value(`({x:${v}X,y:${v}Y,rockets:window.__launches})`);
       const dx=beforeDrag.x>viewport.width/2?-32:32;
       await drag(beforeDrag.x,beforeDrag.y,dx,-28);
@@ -113,10 +130,12 @@ async function main() {
     await value('rabbitX=W-70;rabbitY=H-145');
     await new Promise(resolve=>setTimeout(resolve,100));
     const eye = await value('({x:crocEye.x,y:crocEye.y,shown:crocShown,rockets:window.__launches})');
-    await tap(eye.x,eye.y);
+    await jitterTap(eye.x,eye.y);
     const eyeTap = await value('({shown:crocShown,rockets:window.__launches})');
-    assert.notEqual(eyeTap.shown,eye.shown,'Crocodile eye tap had no action');
+    assert.equal(eyeTap.shown,true,'Crocodile eye tap did not reveal the body');
     assert.equal(eyeTap.rockets,eye.rockets,'Crocodile eye tap fired a rocket');
+    await tap(eye.x,eye.y);
+    assert.equal(await value('crocShown'),true,'Crocodile eye tap hid the body');
     await new Promise(resolve=>setTimeout(resolve,100));
     const overlap = await value('turtleDir=0;turtleX=Math.max(80,Math.min(W-90,crocGeom.x+20*crocGeom.s));turtleY=crocGeom.y+20*crocGeom.s;({x:turtleX,y:turtleY,underCroc:crocBodyHit(turtleX,turtleY),rockets:window.__launches})');
     assert(overlap.underCroc,'Turtle and crocodile overlap setup failed');
@@ -150,7 +169,7 @@ async function main() {
     await tap(background.x,background.y);
     assert((await value('window.__launches'))>background.rockets,'Background tap did not fire a rocket');
 
-    console.log('Phone Chrome: moon opens no media; number/star taps launch; object drags move; near-rabbit drag leaves crocodile still; animal/crocodile taps launch no rocket. PASS');
+    console.log('Phone Chrome: eye tap reveals crocodile; small touch movement still counts as animal/eye tap; object drags move; canvas has no touch highlight; rockets and empty-space behavior pass. PASS');
   } finally { ws.close(); }
 }
 main().catch(e => { console.error(e); process.exitCode=1; });
